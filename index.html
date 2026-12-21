@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <meta name="darkreader-lock">
-<title>OC vs Austin GeoGuesser</title>
+<title>Luke Guesser</title>
 <style>
 :root{color-scheme:dark;--bg:#0e1726;--panel:#162338;--panel2:#1d2e49;--ink:#f3f6fb;--mut:#9fb0c8;--acc:#ff7a3d;--acc2:#20c9b0;--bad:#ff5d6c}
 *{box-sizing:border-box}
@@ -15,7 +15,7 @@ button{font:inherit;cursor:pointer}
 .hidden{display:none!important}
 
 /* landing / loading / final */
-#landing,#loading,#final{display:grid;place-items:center;padding:20px;overflow:auto;
+#landing,#loading,#final,#board{display:grid;place-items:center;padding:20px;overflow:auto;
   background:radial-gradient(1200px 600px at 15% 0%,#2a1d3f 0%,transparent 60%),radial-gradient(900px 600px at 100% 100%,#0f4a52 0%,transparent 55%),var(--bg)}
 .card{width:min(560px,100%);background:rgba(22,35,56,.92);border:1px solid rgba(255,255,255,.08);border-radius:20px;padding:32px;box-shadow:0 20px 60px rgba(0,0,0,.45)}
 h1{margin:0 0 6px;font-size:clamp(28px,5vw,40px);line-height:1.1;letter-spacing:-.02em}
@@ -77,6 +77,9 @@ table{width:100%;border-collapse:collapse;margin:0 0 20px;font-size:14.5px}
 th,td{padding:8px 6px;text-align:left;border-bottom:1px solid rgba(255,255,255,.08)}
 th{color:var(--mut);font-weight:600;font-size:12.5px;text-transform:uppercase;letter-spacing:.05em}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+input.nm{margin-top:0;text-align:center}
+tr.me td{background:rgba(255,122,61,.18);font-weight:700}
+.note{color:var(--mut);font-size:13px;margin:0 0 12px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -85,16 +88,16 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 <!-- LANDING -->
 <div id="landing" class="screen">
   <div class="card">
-    <h1>Where in <span>OC</span> or <span>Austin</span>?</h1>
-    <p class="sub">A solo GeoGuessr-style game. Beat your own score.</p>
-    <ul class="rules" id="rules"></ul>
+    <h1>Luke <span>Guesser</span></h1>
+    <p class="sub">Five random street views in Orange County, CA or Austin, TX. Look around, drop a pin on the map, and the closer you are, the more you score.</p>
     <div id="keyBlock">
       <label for="keyInput">Google Maps API key</label>
       <input id="keyInput" type="text" autocomplete="off" spellcheck="false" placeholder="AIza...">
-      <p class="hint">Needs the <b>Maps JavaScript API</b> enabled (Street View is included). Saved only in this browser.
+      <p class="hint">Saved only in this browser.
         <button class="link" id="forgetKey" type="button">Forget saved key</button></p>
     </div>
     <button class="btn block" id="startBtn" type="button">Start game</button>
+    <button class="btn block ghost" id="boardBtn" type="button" style="margin-top:10px">Leaderboard</button>
     <p class="msg" id="landMsg" role="status"></p>
     <p class="best" id="bestLine"></p>
   </div>
@@ -138,6 +141,20 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
   </div>
 </div>
 
+<!-- LEADERBOARD -->
+<div id="board" class="screen hidden">
+  <div class="card" style="text-align:center">
+    <h1 style="font-size:32px">Leader<span>board</span></h1>
+    <p class="note" id="boardNote"></p>
+    <table>
+      <thead><tr><th>#</th><th>Name</th><th class="n">Score</th></tr></thead>
+      <tbody id="boardRows"></tbody>
+    </table>
+    <p class="msg ok" id="boardMsg"></p>
+    <button class="btn block ghost" id="boardBack" type="button">Back</button>
+  </div>
+</div>
+
 <!-- FINAL -->
 <div id="final" class="screen hidden">
   <div class="card" style="text-align:center">
@@ -148,7 +165,15 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
       <thead><tr><th>#</th><th>Area</th><th class="n">Distance</th><th class="n">Points</th></tr></thead>
       <tbody id="finRows"></tbody>
     </table>
-    <button class="btn block" id="againBtn" type="button">Play again</button>
+    <div id="submitBox" style="margin:0 0 14px">
+      <input id="nameInput" class="nm" type="text" maxlength="20" placeholder="Your name" autocomplete="off">
+      <button class="btn block" id="submitBtn" type="button" style="margin-top:8px">Submit to leaderboard</button>
+      <p class="msg" id="submitMsg"></p>
+    </div>
+    <div style="display:flex;gap:10px">
+      <button class="btn ghost" style="flex:1" id="finBoardBtn" type="button">Leaderboard</button>
+      <button class="btn" style="flex:1" id="againBtn" type="button">Play again</button>
+    </div>
     <p class="best" id="finBest"></p>
   </div>
 </div>
@@ -160,6 +185,13 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
    for a key and remembers it in this browser only.
 ---------------------------------------------------------------- */
 const API_KEY = '';
+
+/* ---------------------------------------------------------------
+   OPTIONAL: shared leaderboard. Paste your Firebase Realtime Database
+   URL here (e.g. https://your-project-default-rtdb.firebaseio.com).
+   Leave empty and scores are kept on this device only.
+---------------------------------------------------------------- */
+const LEADERBOARD_URL = '';
 
 const ROUNDS = 5, MAX_POINTS = 5000, SCALE_KM = 12;   // scoring decays with distance (about 7.5 miles per e-fold)
 
@@ -329,7 +361,7 @@ function startRound(){
 
   if (!guessMap){
     guessMap = new G.Map($('guessMap'), {
-      center: { lat: 32.2, lng: -108.0 }, zoom: 4, minZoom: 3,
+      center: { lat: 32.2, lng: -108.0 }, zoom: 4, minZoom: 3, mapTypeId: 'hybrid',
       disableDefaultUI: true, zoomControl: true, clickableIcons: false,
       gestureHandling: 'greedy', keyboardShortcuts: false, draggableCursor: 'crosshair'
     });
@@ -372,7 +404,7 @@ function showResult(actual, km, pts){
   const G = google.maps;
   show('game', 'result');
   if (!resMap){
-    resMap = new G.Map($('resultMap'), { center: { lat: 33.6, lng: -117.8 }, zoom: 9, disableDefaultUI: true,
+    resMap = new G.Map($('resultMap'), { center: { lat: 33.6, lng: -117.8 }, zoom: 9, mapTypeId: 'hybrid', disableDefaultUI: true,
       zoomControl: true, clickableIcons: false, gestureHandling: 'greedy' });
   }
   G.event.trigger(resMap, 'resize');
@@ -416,6 +448,7 @@ function nextRound(){
 
 function showFinal(){
   show('final');
+  resetSubmit();
   $('finTotal').textContent = fmt(total);
   const max = ROUNDS * MAX_POINTS, pct = total / max;
   $('finRating').textContent = pct >= .8 ? 'Practically a local.' : pct >= .56 ? 'You know your freeways.'
@@ -433,14 +466,72 @@ function showFinal(){
   else $('finBest').textContent = `Personal best: ${fmt(prev)}`;
 }
 
+/* ---------- leaderboard ---------- */
+const dbUrl = () => LEADERBOARD_URL.replace(/\/+$/, '');
+async function fetchBoard(){
+  if (!LEADERBOARD_URL){
+    let a = []; try { a = JSON.parse(store.get('gg_board') || '[]'); } catch(e){}
+    return a.sort((x, y) => y.score - x.score || x.ts - y.ts).slice(0, 20);
+  }
+  const r = await fetch(dbUrl() + '/scores.json?orderBy=%22score%22&limitToLast=20');
+  if (!r.ok) throw new Error('Could not load the leaderboard.');
+  const d = (await r.json()) || {};
+  return Object.entries(d).map(([id, v]) => ({ id, name: String(v.name || ''), score: Number(v.score) || 0, ts: Number(v.ts) || 0 }))
+    .sort((x, y) => y.score - x.score || x.ts - y.ts);
+}
+async function postScore(name, score){
+  if (!LEADERBOARD_URL){
+    let a = []; try { a = JSON.parse(store.get('gg_board') || '[]'); } catch(e){}
+    const id = 'l' + Date.now(); a.push({ id, name, score, ts: Date.now() });
+    a.sort((x, y) => y.score - x.score); store.set('gg_board', JSON.stringify(a.slice(0, 50)));
+    return id;
+  }
+  const r = await fetch(dbUrl() + '/scores.json', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, score, ts: { '.sv': 'timestamp' } }) });
+  if (!r.ok) throw new Error('Could not save your score. Please try again.');
+  return (await r.json()).name;
+}
+
+let boardFrom = 'landing', submitted = false, myId = null;
+async function openBoard(from){
+  boardFrom = from;
+  show('board');
+  $('boardNote').textContent = LEADERBOARD_URL ? 'Top 20 scores from everyone who has played.' : 'Scores are saved on this device only.';
+  $('boardRows').innerHTML = ''; $('boardMsg').textContent = 'Loading…';
+  try {
+    const rows = await fetchBoard();
+    $('boardMsg').textContent = rows.length ? '' : 'No scores yet. Be the first!';
+    rows.forEach((r, i) => {
+      const tr = document.createElement('tr'); if (r.id === myId) tr.className = 'me';
+      [i + 1, r.name, fmt(r.score)].forEach((v, c) => { const td = document.createElement('td'); td.textContent = v; if (c === 2) td.className = 'n'; tr.appendChild(td); });
+      $('boardRows').appendChild(tr);
+    });
+  } catch (e){ $('boardMsg').textContent = e.message; }
+}
+function resetSubmit(){
+  submitted = false; myId = null;
+  $('nameInput').value = store.get('gg_name') || '';
+  $('nameInput').disabled = false; $('submitBtn').disabled = false; $('submitBtn').textContent = 'Submit to leaderboard';
+  $('submitMsg').textContent = '';
+}
+async function onSubmitScore(){
+  if (submitted) return;
+  const name = $('nameInput').value.trim().slice(0, 20);
+  if (!name){ $('submitMsg').className = 'msg'; $('submitMsg').textContent = 'Enter a name first.'; return; }
+  $('submitBtn').disabled = true; $('submitMsg').className = 'msg ok'; $('submitMsg').textContent = 'Saving…';
+  try {
+    myId = await postScore(name, total);
+    submitted = true; store.set('gg_name', name);
+    $('nameInput').disabled = true; $('submitBtn').textContent = 'Submitted';
+    $('submitMsg').textContent = '';
+    openBoard('final');
+  } catch (e){
+    $('submitBtn').disabled = false; $('submitMsg').className = 'msg'; $('submitMsg').textContent = e.message;
+  }
+}
+
 /* ---------- landing & wiring ---------- */
 function refreshLanding(){
-  $('rules').innerHTML = '';
-  [`${ROUNDS} rounds, 1 guess each, random spots in Orange County, CA and Austin, TX.`,
-   'Look around and move along the street, then drop a pin on the map.',
-   `Up to ${fmt(MAX_POINTS)} points per round. Within 1 mile is about ${fmt(scoreFor(KM_PER_MI))}, 5 miles about ${fmt(scoreFor(5 * KM_PER_MI))}, 20 miles about ${fmt(scoreFor(20 * KM_PER_MI))}.`,
-   'Street names, addresses and place labels are hidden. The imagery itself is your only clue.'
-  ].forEach(t => { const li = document.createElement('li'); li.textContent = t; $('rules').appendChild(li); });
   const best = parseInt(store.get('gg_best') || '0', 10);
   $('bestLine').textContent = best ? `Personal best: ${fmt(best)}` : '';
   if (API_KEY) $('keyBlock').classList.add('hidden');
@@ -476,6 +567,11 @@ $('forgetKey').addEventListener('click', () => { store.del('gg_key'); $('keyInpu
 $('guessBtn').addEventListener('click', submitGuess);
 $('nextBtn').addEventListener('click', nextRound);
 $('againBtn').addEventListener('click', startGame);
+$('boardBtn').addEventListener('click', () => openBoard('landing'));
+$('finBoardBtn').addEventListener('click', () => openBoard('final'));
+$('boardBack').addEventListener('click', () => show(boardFrom));
+$('submitBtn').addEventListener('click', onSubmitScore);
+$('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') onSubmitScore(); });
 $('backBtn').addEventListener('click', () => { pano.setPano(locs[round].panoId); pano.setPov(startPov); pano.setZoom(1); });
 $('pinBtn').addEventListener('click', () => {
   const on = $('mapWrap').classList.toggle('pinned');
