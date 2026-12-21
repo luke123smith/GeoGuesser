@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="darkreader-lock">
+<title>OC vs Austin GeoGuesser</title>
+<style>
+:root{color-scheme:dark;--bg:#0e1726;--panel:#162338;--panel2:#1d2e49;--ink:#f3f6fb;--mut:#9fb0c8;--acc:#ff7a3d;--acc2:#20c9b0;--bad:#ff5d6c}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button{font:inherit;cursor:pointer}
+.screen{position:fixed;inset:0}
+.hidden{display:none!important}
+
+/* landing / loading / final */
+#landing,#loading,#final{display:grid;place-items:center;padding:20px;overflow:auto;
+  background:radial-gradient(1200px 600px at 15% 0%,#2a1d3f 0%,transparent 60%),radial-gradient(900px 600px at 100% 100%,#0f4a52 0%,transparent 55%),var(--bg)}
+.card{width:min(560px,100%);background:rgba(22,35,56,.92);border:1px solid rgba(255,255,255,.08);border-radius:20px;padding:32px;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+h1{margin:0 0 6px;font-size:clamp(28px,5vw,40px);line-height:1.1;letter-spacing:-.02em}
+h1 span{color:var(--acc)}
+.sub{color:var(--mut);margin:0 0 20px}
+ul.rules{margin:0 0 22px;padding-left:20px;color:#d5deec}
+ul.rules li{margin:4px 0}
+label{display:block;font-size:13px;color:var(--mut);margin:0 0 6px}
+input[type=text]{width:100%;padding:12px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:#0e1726;color:var(--ink);font:inherit}
+.hint{font-size:12.5px;color:var(--mut);margin:8px 0 18px}
+.btn{background:var(--acc);color:#1a0d05;border:0;border-radius:12px;padding:13px 22px;font-weight:700;font-size:16px;transition:transform .08s,filter .15s}
+.btn:hover:not(:disabled){filter:brightness(1.08)}
+.btn:active:not(:disabled){transform:translateY(1px)}
+.btn:disabled{background:#3a4a63;color:#8b9ab3;cursor:not-allowed}
+.btn.block{width:100%}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid rgba(255,255,255,.25)}
+.msg{min-height:20px;margin:12px 0 0;font-size:14px;color:var(--bad)}
+.msg.ok{color:var(--mut)}
+.link{background:none;border:0;color:var(--mut);text-decoration:underline;padding:0;font-size:12.5px}
+.best{margin-top:14px;color:var(--mut);font-size:13px}
+.spinner{width:42px;height:42px;border-radius:50%;border:4px solid rgba(255,255,255,.15);border-top-color:var(--acc);animation:spin .9s linear infinite;margin:0 auto 14px}
+@keyframes spin{to{transform:rotate(360deg)}}
+#loading .card{text-align:center}
+
+/* game */
+#sv{position:absolute;inset:0;background:#000}
+.hud{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+.chip{background:rgba(14,23,38,.85);backdrop-filter:blur(6px);padding:8px 16px;border-radius:999px;font-weight:700;pointer-events:auto;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.chip small{color:var(--mut);font-weight:600;margin-right:6px}
+#backBtn{position:absolute;left:14px;bottom:42px;background:rgba(14,23,38,.88);color:var(--ink);border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:9px 16px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+#backBtn:hover{background:rgba(29,46,73,.95)}
+#mapWrap{position:absolute;right:14px;bottom:42px;width:min(310px,calc(100vw - 28px));height:220px;display:flex;flex-direction:column;
+  background:var(--panel);border-radius:14px;overflow:hidden;box-shadow:0 10px 34px rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.12);
+  transition:width .18s ease,height .18s ease;opacity:.94}
+#mapWrap:hover,#mapWrap.pinned{width:min(660px,calc(100vw - 28px));height:min(470px,calc(100vh - 150px));opacity:1}
+.mapbar{display:flex;gap:6px;padding:6px;background:var(--panel2);align-items:center}
+.mapbar button{background:#0e1726;color:var(--ink);border:1px solid rgba(255,255,255,.14);border-radius:8px;padding:4px 10px;font-size:12.5px;font-weight:600}
+.mapbar button:hover{border-color:var(--acc2);color:var(--acc2)}
+.mapbar .sp{flex:1}
+#guessMap{flex:1;min-height:0}
+#guessBtn{border-radius:0;padding:12px}
+
+/* result */
+#result{background:transparent}
+#resultMap{position:absolute;inset:0}
+.panel{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);width:min(520px,calc(100vw - 24px));background:rgba(22,35,56,.96);border:1px solid rgba(255,255,255,.1);border-radius:18px;padding:20px 22px;box-shadow:0 14px 44px rgba(0,0,0,.55);text-align:center}
+.panel .rnd{color:var(--mut);font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.08em}
+.panel .where{font-size:15px;color:#d5deec;margin:2px 0 4px}
+.panel .dist{font-size:clamp(24px,5vw,32px);font-weight:800;margin:2px 0 10px}
+.bar{height:12px;background:#0e1726;border-radius:99px;overflow:hidden;margin:0 0 8px}
+.bar>i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),#ffc14d);border-radius:99px}
+.pts{font-size:20px;font-weight:800;margin-bottom:14px}
+.pts span{color:var(--acc)}
+
+/* final */
+.total{font-size:clamp(40px,9vw,64px);font-weight:900;color:var(--acc);line-height:1;margin:6px 0}
+.rating{color:#d5deec;margin:0 0 16px;font-size:17px}
+table{width:100%;border-collapse:collapse;margin:0 0 20px;font-size:14.5px}
+th,td{padding:8px 6px;text-align:left;border-bottom:1px solid rgba(255,255,255,.08)}
+th{color:var(--mut);font-weight:600;font-size:12.5px;text-transform:uppercase;letter-spacing:.05em}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- LANDING -->
+<div id="landing" class="screen">
+  <div class="card">
+    <h1>Where in <span>OC</span> or <span>Austin</span>?</h1>
+    <p class="sub">A solo GeoGuessr-style game. Beat your own score.</p>
+    <ul class="rules" id="rules"></ul>
+    <div id="keyBlock">
+      <label for="keyInput">Google Maps API key</label>
+      <input id="keyInput" type="text" autocomplete="off" spellcheck="false" placeholder="AIza...">
+      <p class="hint">Needs the <b>Maps JavaScript API</b> enabled (Street View is included). Saved only in this browser.
+        <button class="link" id="forgetKey" type="button">Forget saved key</button></p>
+    </div>
+    <button class="btn block" id="startBtn" type="button">Start game</button>
+    <p class="msg" id="landMsg" role="status"></p>
+    <p class="best" id="bestLine"></p>
+  </div>
+</div>
+
+<!-- LOADING -->
+<div id="loading" class="screen hidden">
+  <div class="card"><div class="spinner"></div><div id="loadText">Finding five random spots…</div></div>
+</div>
+
+<!-- GAME -->
+<div id="game" class="screen hidden">
+  <div id="sv"></div>
+  <div class="hud">
+    <div class="chip"><small>ROUND</small><span id="hudRound">1 / 5</span></div>
+    <div class="chip"><small>SCORE</small><span id="hudScore">0</span></div>
+  </div>
+  <button id="backBtn" type="button" title="Return to where this round started">&#8634; Back to start</button>
+  <div id="mapWrap">
+    <div class="mapbar">
+      <button type="button" data-jump="oc">Orange County</button>
+      <button type="button" data-jump="atx">Austin</button>
+      <span class="sp"></span>
+      <button type="button" id="pinBtn" title="Keep the map open">Pin open</button>
+    </div>
+    <div id="guessMap"></div>
+    <button class="btn" id="guessBtn" type="button" disabled>Click the map to place your pin</button>
+  </div>
+</div>
+
+<!-- ROUND RESULT (sits on top of #game) -->
+<div id="result" class="screen hidden">
+  <div id="resultMap"></div>
+  <div class="panel">
+    <div class="rnd" id="resRound"></div>
+    <div class="where" id="resWhere"></div>
+    <div class="dist" id="resDist"></div>
+    <div class="bar"><i id="resBar"></i></div>
+    <div class="pts"><span id="resPts">0</span> / <span id="resMax" style="color:inherit"></span> points</div>
+    <button class="btn block" id="nextBtn" type="button">Next round</button>
+  </div>
+</div>
+
+<!-- FINAL -->
+<div id="final" class="screen hidden">
+  <div class="card" style="text-align:center">
+    <div class="sub" style="margin:0">Final score</div>
+    <div class="total" id="finTotal">0</div>
+    <p class="rating" id="finRating"></p>
+    <table>
+      <thead><tr><th>#</th><th>Area</th><th class="n">Distance</th><th class="n">Points</th></tr></thead>
+      <tbody id="finRows"></tbody>
+    </table>
+    <button class="btn block" id="againBtn" type="button">Play again</button>
+    <p class="best" id="finBest"></p>
+  </div>
+</div>
+
+<script>
+/* ---------------------------------------------------------------
+   OPTIONAL: paste your Google Maps API key here (restrict it to your
+   site's domain in Google Cloud Console). If left empty, the page asks
+   for a key and remembers it in this browser only.
+---------------------------------------------------------------- */
+const API_KEY = '';
+
+const ROUNDS = 5, MAX_POINTS = 5000, SCALE_KM = 12;   // scoring decays with distance (about 7.5 miles per e-fold)
+
+/* Slightly inset outlines [lat, lng] so random points land on real,
+   populated ground inside each area. */
+const REGIONS = {
+  oc: { name: 'Orange County, CA', poly: [
+    [33.748,-118.092],[33.800,-118.058],[33.835,-118.020],[33.880,-117.995],[33.925,-117.940],
+    [33.925,-117.850],[33.905,-117.790],[33.880,-117.700],[33.860,-117.640],[33.780,-117.620],
+    [33.700,-117.580],[33.620,-117.580],[33.540,-117.580],[33.470,-117.560],[33.410,-117.585],
+    [33.400,-117.620],[33.455,-117.715],[33.520,-117.790],[33.590,-117.900],[33.640,-118.010],
+    [33.725,-118.120] ] },
+  atx: { name: 'Austin, TX', poly: [
+    [30.150,-97.870],[30.150,-97.700],[30.230,-97.640],[30.350,-97.630],[30.450,-97.670],
+    [30.450,-97.760],[30.440,-97.850],[30.380,-97.880],[30.290,-97.880],[30.200,-97.890] ] }
+};
+
+const $ = id => document.getElementById(id);
+const fmt = n => Math.round(n).toLocaleString('en-US');
+const store = {
+  get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch(e){} },
+  del(k){ try { localStorage.removeItem(k); } catch(e){} }
+};
+
+/* ---------- geometry & scoring ---------- */
+function inPoly(lat, lng, poly){
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++){
+    const [yi, xi] = poly[i], [yj, xj] = poly[j];
+    if ((yi > lat) !== (yj > lat) && lng < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function bbox(poly){
+  const lats = poly.map(p => p[0]), lngs = poly.map(p => p[1]);
+  return { s: Math.min(...lats), n: Math.max(...lats), w: Math.min(...lngs), e: Math.max(...lngs) };
+}
+function randomIn(poly){
+  const b = bbox(poly);
+  for (;;){
+    const lat = b.s + Math.random() * (b.n - b.s), lng = b.w + Math.random() * (b.e - b.w);
+    if (inPoly(lat, lng, poly)) return [lat, lng];
+  }
+}
+function distKm(a, b){
+  const R = 6371, rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+  const h = Math.sin(dLat/2)**2 + Math.cos(a.lat*rad) * Math.cos(b.lat*rad) * Math.sin(dLng/2)**2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+function scoreFor(km){ return km < 0.025 ? MAX_POINTS : Math.round(MAX_POINTS * Math.exp(-km / SCALE_KM)); }
+const KM_PER_MI = 1.609344;
+function fmtDist(km){
+  const mi = km / KM_PER_MI;
+  if (mi < 0.1) return `${Math.round(mi * 5280).toLocaleString('en-US')} ft`;
+  return `${mi.toFixed(mi < 10 ? 2 : 1)} mi`;
+}
+
+/* ---------- state ---------- */
+let mapsReady = false, authFailed = false;
+let sv, pano, guessMap, resMap, guessMarker, resOverlays = [];
+let locs = [], round = 0, total = 0, results = [], guess = null, startPov = { heading: 0, pitch: 0 };
+
+/* ---------- screens ---------- */
+function show(...ids){ document.querySelectorAll('.screen').forEach(s => s.classList.toggle('hidden', !ids.includes(s.id))); }
+function landMsg(t, ok){ const m = $('landMsg'); m.textContent = t || ''; m.className = 'msg' + (ok ? ' ok' : ''); }
+
+/* ---------- Google Maps loading ---------- */
+function loadMaps(key){
+  return new Promise((resolve, reject) => {
+    window.__mapsReady = resolve;
+    window.gm_authFailure = () => {
+      authFailed = true;
+      store.del('gg_key');
+      show('landing');
+      landMsg('Google rejected this API key. Check that the Maps JavaScript API is enabled, billing is on, and the key allows this site. Then reload the page.');
+      $('startBtn').textContent = 'Reload page';
+    };
+    const s = document.createElement('script');
+    s.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(key) + '&loading=async&callback=__mapsReady&v=weekly';
+    s.async = true;
+    s.onerror = () => reject(new Error('Could not reach Google Maps. Check your connection and try again.'));
+    document.head.appendChild(s);
+  });
+}
+
+/* ---------- finding random Street View spots ---------- */
+async function findSpot(){
+  const G = google.maps;
+  for (let i = 0; i < 60; i++){
+    const key = Math.random() < 0.5 ? 'oc' : 'atx';
+    const region = REGIONS[key];
+    const [lat, lng] = randomIn(region.poly);
+    try {
+      const r = await sv.getPanorama({
+        location: { lat, lng }, radius: 600,
+        preference: G.StreetViewPreference.NEAREST,
+        sources: [G.StreetViewSource.OUTDOOR]          // official outdoor imagery only
+      });
+      const ll = r.data.location.latLng;
+      if (!inPoly(ll.lat(), ll.lng(), region.poly)) continue;      // snapped outside the area
+      if (!r.data.links || !r.data.links.length) continue;         // dead end: can't move
+      if (r.data.copyright && !/google/i.test(r.data.copyright)) continue;
+      return { panoId: r.data.location.pano, lat: ll.lat(), lng: ll.lng(), region: key };
+    } catch (e) { /* no coverage here, try another point */ }
+  }
+  throw new Error('Could not find Street View coverage. Please try again.');
+}
+async function findSpots(){
+  const out = [];
+  while (out.length < ROUNDS){
+    const batch = await Promise.all(Array.from({ length: ROUNDS - out.length }, findSpot));
+    for (const s of batch){
+      if (!out.some(o => distKm(o, s) < 0.4)) out.push(s);       // no near-duplicates
+    }
+  }
+  return out;
+}
+
+/* ---------- marker icons ---------- */
+function pinIcon(color){
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="44" viewBox="0 0 32 44"><path d="M16 1C7.7 1 1 7.6 1 15.6 1 26.800 16 43 16 43s15-16.200 15-27.400C31 7.600 24.300 1 16 1z" fill="${color}" stroke="#fff" stroke-width="2"/><circle cx="16" cy="15.500" r="5.500" fill="#fff"/></svg>`;
+  return { url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg),
+           scaledSize: new google.maps.Size(32, 44), anchor: new google.maps.Point(16, 44) };
+}
+
+/* ---------- game flow ---------- */
+async function startGame(){
+  show('loading');
+  $('loadText').textContent = 'Finding five random spots…';
+  try {
+    locs = await findSpots();
+  } catch (e){
+    show('landing'); landMsg(e.message); return;
+  }
+  round = 0; total = 0; results = [];
+  startRound();
+}
+
+function startRound(){
+  const G = google.maps, loc = locs[round];
+  guess = null;
+  show('game');
+  $('hudRound').textContent = `${round + 1} / ${ROUNDS}`;
+  $('hudScore').textContent = fmt(total);
+  setGuessBtn();
+
+  startPov = { heading: Math.random() * 360, pitch: 0 };
+  if (!pano){
+    pano = new G.StreetViewPanorama($('sv'), {
+      pano: loc.panoId, pov: startPov, zoom: 1,
+      addressControl: false,        // hides the street address box
+      showRoadLabels: false,        // hides road-name overlays
+      fullscreenControl: false,
+      enableCloseButton: false,
+      motionTracking: false, motionTrackingControl: false,
+      linksControl: true, clickToGo: true, panControl: true, zoomControl: true,
+      visible: true
+    });
+  } else {
+    pano.setPano(loc.panoId);
+    pano.setPov(startPov);
+    pano.setZoom(1);
+    G.event.trigger(pano, 'resize');
+  }
+
+  if (!guessMap){
+    guessMap = new G.Map($('guessMap'), {
+      center: { lat: 32.2, lng: -108.0 }, zoom: 4, minZoom: 3,
+      disableDefaultUI: true, zoomControl: true, clickableIcons: false,
+      gestureHandling: 'greedy', keyboardShortcuts: false, draggableCursor: 'crosshair'
+    });
+    guessMap.addListener('click', e => placeGuess(e.latLng));
+  } else {
+    guessMap.setCenter({ lat: 32.2, lng: -108.0 }); guessMap.setZoom(4);
+    G.event.trigger(guessMap, 'resize');
+  }
+  if (guessMarker){ guessMarker.setMap(null); guessMarker = null; }
+  $('mapWrap').classList.remove('pinned');
+  $('pinBtn').textContent = 'Pin open';
+}
+
+function placeGuess(latLng){
+  guess = { lat: latLng.lat(), lng: latLng.lng() };
+  if (!guessMarker) guessMarker = new google.maps.Marker({ map: guessMap, position: latLng, icon: pinIcon('#3d8bff') });
+  else guessMarker.setPosition(latLng);
+  setGuessBtn();
+}
+function setGuessBtn(){
+  const b = $('guessBtn');
+  b.disabled = !guess;
+  b.textContent = guess ? 'Lock in guess' : 'Click the map to place your pin';
+}
+function jumpTo(key){
+  const b = bbox(REGIONS[key].poly);
+  guessMap.fitBounds({ south: b.s, north: b.n, west: b.w, east: b.e }, 10);
+}
+
+function submitGuess(){
+  if (!guess) return;
+  const actual = locs[round];
+  const km = distKm(guess, actual), pts = scoreFor(km);
+  total += pts;
+  results.push({ region: actual.region, km, pts });
+  showResult(actual, km, pts);
+}
+
+function showResult(actual, km, pts){
+  const G = google.maps;
+  show('game', 'result');
+  if (!resMap){
+    resMap = new G.Map($('resultMap'), { center: { lat: 33.6, lng: -117.8 }, zoom: 9, disableDefaultUI: true,
+      zoomControl: true, clickableIcons: false, gestureHandling: 'greedy' });
+  }
+  G.event.trigger(resMap, 'resize');
+  resOverlays.forEach(o => o.setMap(null)); resOverlays = [];
+  const gPos = { lat: guess.lat, lng: guess.lng }, aPos = { lat: actual.lat, lng: actual.lng };
+  resOverlays.push(
+    new G.Marker({ map: resMap, position: gPos, icon: pinIcon('#3d8bff'), title: 'Your guess' }),
+    new G.Marker({ map: resMap, position: aPos, icon: pinIcon('#20c9b0'), title: 'Actual location' }),
+    new G.Polyline({ map: resMap, path: [gPos, aPos], strokeOpacity: 0, geodesic: true,
+      icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 1, strokeColor: '#ffffff', scale: 3 }, offset: '0', repeat: '14px' }] })
+  );
+  const bounds = new G.LatLngBounds(); bounds.extend(gPos); bounds.extend(aPos);
+  resMap.fitBounds(bounds, 120);
+  if (km < 0.2) setTimeout(() => resMap.getZoom() > 17 && resMap.setZoom(17), 50);
+
+  $('resRound').textContent = `Round ${round + 1} of ${ROUNDS}`;
+  $('resWhere').textContent = 'It was in ' + REGIONS[actual.region].name;
+  $('resDist').textContent = km < 0.025 ? 'Bullseye!' : fmtDist(km) + ' away';
+  $('resMax').textContent = fmt(MAX_POINTS);
+  $('nextBtn').textContent = round + 1 < ROUNDS ? 'Next round' : 'See final score';
+  animatePoints(pts);
+  $('hudScore').textContent = fmt(total);
+}
+
+function animatePoints(pts){
+  const bar = $('resBar'), num = $('resPts');
+  bar.style.transition = 'none'; bar.style.width = '0%'; num.textContent = '0';
+  const t0 = performance.now(), dur = 900;
+  requestAnimationFrame(() => { bar.style.transition = `width ${dur}ms ease-out`; bar.style.width = (pts / MAX_POINTS * 100) + '%'; });
+  (function tick(now){
+    const p = Math.min(1, (now - t0) / dur);
+    num.textContent = fmt(pts * (1 - Math.pow(1 - p, 3)));
+    if (p < 1) requestAnimationFrame(tick); else num.textContent = fmt(pts);
+  })(t0);
+}
+
+function nextRound(){
+  round++;
+  if (round < ROUNDS) startRound(); else showFinal();
+}
+
+function showFinal(){
+  show('final');
+  $('finTotal').textContent = fmt(total);
+  const max = ROUNDS * MAX_POINTS, pct = total / max;
+  $('finRating').textContent = pct >= .8 ? 'Practically a local.' : pct >= .56 ? 'You know your freeways.'
+    : pct >= .28 ? 'Decent sense of direction.' : 'Maybe keep Google Maps open next time.';
+  $('finRows').innerHTML = '';
+  results.forEach((r, i) => {
+    const tr = document.createElement('tr');
+    [i + 1, REGIONS[r.region].name, fmtDist(r.km), fmt(r.pts)].forEach((v, c) => {
+      const td = document.createElement('td'); td.textContent = v; if (c > 1) td.className = 'n'; tr.appendChild(td);
+    });
+    $('finRows').appendChild(tr);
+  });
+  const prev = parseInt(store.get('gg_best') || '0', 10);
+  if (total > prev){ store.set('gg_best', String(total)); $('finBest').textContent = prev ? `New personal best! (previous: ${fmt(prev)})` : 'First score saved as your personal best.'; }
+  else $('finBest').textContent = `Personal best: ${fmt(prev)}`;
+}
+
+/* ---------- landing & wiring ---------- */
+function refreshLanding(){
+  $('rules').innerHTML = '';
+  [`${ROUNDS} rounds, 1 guess each, random spots in Orange County, CA and Austin, TX.`,
+   'Look around and move along the street, then drop a pin on the map.',
+   `Up to ${fmt(MAX_POINTS)} points per round. Within 1 mile is about ${fmt(scoreFor(KM_PER_MI))}, 5 miles about ${fmt(scoreFor(5 * KM_PER_MI))}, 20 miles about ${fmt(scoreFor(20 * KM_PER_MI))}.`,
+   'Street names, addresses and place labels are hidden. The imagery itself is your only clue.'
+  ].forEach(t => { const li = document.createElement('li'); li.textContent = t; $('rules').appendChild(li); });
+  const best = parseInt(store.get('gg_best') || '0', 10);
+  $('bestLine').textContent = best ? `Personal best: ${fmt(best)}` : '';
+  if (API_KEY) $('keyBlock').classList.add('hidden');
+  else $('keyInput').value = store.get('gg_key') || '';
+}
+
+async function onStart(){
+  if (authFailed){ location.reload(); return; }
+  const key = API_KEY || $('keyInput').value.trim();
+  if (!key){ landMsg('Enter your Google Maps API key to begin.'); return; }
+  $('startBtn').disabled = true;
+  try {
+    if (!mapsReady){
+      landMsg('Loading Google Maps…', true);
+      await loadMaps(key);
+      await Promise.all(['core', 'maps', 'marker', 'streetView'].map(l => google.maps.importLibrary(l)));
+      sv = new google.maps.StreetViewService();
+      mapsReady = true;
+      if (!API_KEY) store.set('gg_key', key);
+    }
+    landMsg('');
+    await startGame();
+  } catch (e){
+    landMsg(e.message || 'Something went wrong loading Google Maps.');
+  } finally {
+    $('startBtn').disabled = false;
+  }
+}
+
+$('startBtn').addEventListener('click', onStart);
+$('keyInput').addEventListener('keydown', e => { if (e.key === 'Enter') onStart(); });
+$('forgetKey').addEventListener('click', () => { store.del('gg_key'); $('keyInput').value = ''; landMsg('Saved key removed.', true); });
+$('guessBtn').addEventListener('click', submitGuess);
+$('nextBtn').addEventListener('click', nextRound);
+$('againBtn').addEventListener('click', startGame);
+$('backBtn').addEventListener('click', () => { pano.setPano(locs[round].panoId); pano.setPov(startPov); pano.setZoom(1); });
+$('pinBtn').addEventListener('click', () => {
+  const on = $('mapWrap').classList.toggle('pinned');
+  $('pinBtn').textContent = on ? 'Unpin' : 'Pin open';
+});
+document.querySelectorAll('[data-jump]').forEach(b => b.addEventListener('click', () => jumpTo(b.dataset.jump)));
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.target.tagName === 'INPUT') return;
+  if (!$('result').classList.contains('hidden')) nextRound();
+  else if (!$('game').classList.contains('hidden') && guess) submitGuess();
+});
+
+refreshLanding();
+</script>
+</body>
+</html>
