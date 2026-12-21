@@ -77,6 +77,15 @@ table{width:100%;border-collapse:collapse;margin:0 0 20px;font-size:14.5px}
 th,td{padding:8px 6px;text-align:left;border-bottom:1px solid rgba(255,255,255,.08)}
 th{color:var(--mut);font-weight:600;font-size:12.5px;text-transform:uppercase;letter-spacing:.05em}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.modes{display:grid;gap:8px;margin:0 0 18px}
+.mode{display:block;width:100%;text-align:left;background:#0e1726;color:var(--ink);border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:10px 14px;transition:border-color .12s,background .12s}
+.mode:hover{border-color:rgba(255,255,255,.35)}
+.mode b{display:block}
+.mode span{color:var(--mut);font-size:13px}
+.mode[aria-checked=true]{border-color:var(--acc);background:rgba(255,122,61,.13)}
+.tabs{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:0 0 12px}
+.tabs button{background:#0e1726;color:var(--ink);border:1px solid rgba(255,255,255,.15);border-radius:999px;padding:6px 14px;font-size:13.5px;font-weight:600}
+.tabs button[aria-pressed=true]{border-color:var(--acc);background:rgba(255,122,61,.15)}
 input.nm{margin-top:0;text-align:center}
 tr.me td{background:rgba(255,122,61,.18);font-weight:700}
 .note{color:var(--mut);font-size:13px;margin:0 0 12px}
@@ -89,7 +98,8 @@ tr.me td{background:rgba(255,122,61,.18);font-weight:700}
 <div id="landing" class="screen">
   <div class="card">
     <h1>Luke <span>Guesser</span></h1>
-    <p class="sub">Five random street views in Orange County, CA or Austin, TX. Look around, drop a pin on the map, and the closer you are, the more you score.</p>
+    <p class="sub">Pick a mode, look around, and drop a pin on the map. Five rounds, and the closer you are, the more you score.</p>
+    <div class="modes" id="modes" role="radiogroup" aria-label="Game mode"></div>
     <div id="keyBlock">
       <label for="keyInput">Google Maps API key</label>
       <input id="keyInput" type="text" autocomplete="off" spellcheck="false" placeholder="AIza...">
@@ -145,6 +155,7 @@ tr.me td{background:rgba(255,122,61,.18);font-weight:700}
 <div id="board" class="screen hidden">
   <div class="card" style="text-align:center">
     <h1 style="font-size:32px">Leader<span>board</span></h1>
+    <div class="tabs" id="boardTabs"></div>
     <p class="note" id="boardNote"></p>
     <table>
       <thead><tr><th>#</th><th>Name</th><th class="n">Score</th></tr></thead>
@@ -175,6 +186,7 @@ tr.me td{background:rgba(255,122,61,.18);font-weight:700}
       <button class="btn" style="flex:1" id="againBtn" type="button">Play again</button>
     </div>
     <p class="best" id="finBest"></p>
+    <button class="link" id="menuBtn" type="button" style="margin-top:6px">Change mode</button>
   </div>
 </div>
 
@@ -193,7 +205,7 @@ const API_KEY = 'AIzaSyCNlXVD-LFfC2aDP2pJWSrvIwBtHVZM4gk';
 ---------------------------------------------------------------- */
 const LEADERBOARD_URL = '';
 
-const ROUNDS = 5, MAX_POINTS = 5000, SCALE_KM = 12;   // scoring decays with distance (about 7.5 miles per e-fold)
+const ROUNDS = 5, MAX_POINTS = 5000;
 
 /* Slightly inset outlines [lat, lng] so random points land on real,
    populated ground inside each area. */
@@ -206,8 +218,44 @@ const REGIONS = {
     [33.725,-118.120] ] },
   atx: { name: 'Austin, TX', poly: [
     [30.150,-97.870],[30.150,-97.700],[30.230,-97.640],[30.350,-97.630],[30.450,-97.670],
-    [30.450,-97.760],[30.440,-97.850],[30.380,-97.880],[30.290,-97.880],[30.200,-97.890] ] }
+    [30.450,-97.760],[30.440,-97.850],[30.380,-97.880],[30.290,-97.880],[30.200,-97.890] ] },
+  mv: { name: 'Mission Viejo, CA', poly: [
+    [33.632,-117.690],[33.636,-117.650],[33.628,-117.625],[33.600,-117.612],[33.572,-117.620],
+    [33.557,-117.650],[33.560,-117.680],[33.580,-117.695],[33.608,-117.700] ] }
 };
+
+/* Game modes. "scale" is how fast points fall off with distance (km per e-fold). */
+const MODES = {
+  classic: { label: 'Orange County + Austin', short: 'OC + Austin', blurb: 'Random spots across both areas', scale: 12,  board: 'scores',        best: 'gg_best' },
+  innout:  { label: 'In-N-Out Burgers',       short: 'In-N-Out',    blurb: 'Every round starts at a real In-N-Out',  scale: 12,  board: 'scores-innout', best: 'gg_best_innout' },
+  mv:      { label: 'Mission Viejo only',     short: 'Mission Viejo', blurb: 'Random spots in Mission Viejo, CA',     scale: 2.5, board: 'scores-mv',     best: 'gg_best_mv' }
+};
+
+/* In-N-Out Burger locations in Orange County and Austin: [lat, lng, city, address]
+   (from OpenStreetMap contributors, ODbL). */
+const STORES = [
+  [33.67833,-117.73744,'Lake Forest',''],[33.65084,-117.83819,'Irvine','4199 Campus Dr'],
+  [33.6437,-117.92297,'Costa Mesa','594 W 19th St'],[33.56496,-117.70739,'Laguna Niguel','27380 La Paz Rd'],
+  [33.92439,-117.92374,'La Habra','2030 E Lambert Rd'],[33.61336,-117.70863,'Laguna Hills','24001 Avenida de la Carlota'],
+  [33.69499,-117.82709,'Tustin','2895 Park Ave'],[33.83196,-117.83568,'Orange','2585 N Tustin St'],
+  [33.65016,-117.84062,'Irvine','4115 Campus Dr'],[33.78812,-117.81647,'Orange','3501 E Chapman Ave'],
+  [33.72283,-117.79366,'Tustin','3020 El Camino Real'],[33.86024,-117.92393,'Fullerton','1180 S Harbor Blvd'],
+  [33.83858,-117.94126,'Anaheim','540 N Euclid St'],[33.87431,-117.87842,'Placentia','825 W Chapman Ave'],
+  [33.76644,-117.97206,'Garden Grove','9032 Trask Ave'],[33.68775,-117.91989,'Costa Mesa','3211 Harbor Blvd'],
+  [33.70033,-117.88507,'Santa Ana','3361 Bristol St'],[33.7587,-118.01959,'Westminster','6292 Westminster Blvd'],
+  [33.70039,-117.98859,'Huntington Beach','18062 Beach Blvd'],[33.85932,-117.79149,'Anaheim Hills','5646 E La Palma Ave'],
+  [33.68162,-117.66946,'Foothill Ranch','26482 Towne Centre Dr'],[33.54528,-117.67383,'San Juan Capistrano','28782 Camino Capistrano'],
+  [33.64258,-117.60522,'Rancho Santa Margarita','30121 Santa Margarita Pkwy'],[33.82487,-117.95849,'Anaheim','600 S Brookhurst St'],
+  [33.84729,-118.02813,'Buena Park','7926 Valley View St'],[33.81902,-117.88892,'Anaheim','1168 S State College Blvd'],
+  [33.75278,-117.88476,'Santa Ana','815 N Bristol St'],[33.78221,-118.07252,'Seal Beach','12365 Seal Beach Blvd'],
+  [33.7754,-117.99331,'Garden Grove','12975 Beach Blvd'],[33.52031,-117.61916,'Rancho Mission Viejo','30651 Gateway Pl'],
+  [33.94002,-117.96603,'La Habra','1761 W Whittier Blvd'],[33.91204,-117.88947,'Brea','1130 E Imperial Hwy'],
+  [33.43704,-117.62346,'San Clemente','115 Via Pico Plaza'],[33.89082,-117.81515,'Yorba Linda','18181 Imperial Hwy'],
+  [33.72989,-117.99063,'Huntington Beach','7902 Edinger Ave'],[33.76139,-117.83409,'Santa Ana','1809 N Tustin Ave'],
+  [33.50016,-117.66025,'San Juan Capistrano','31791 Del Obispo St'],[33.78536,-117.89122,'Orange','250 The City Dr S'],
+  [30.30434,-97.71567,'Austin','4515 Airport Blvd'],[30.29221,-97.74165,'Austin','2700 Guadalupe St'],
+  [30.40503,-97.67431,'Austin','12431 I-35 Frontage Rd'],[30.23871,-97.78882,'Austin','3701 S Lamar Blvd']
+];
 
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString('en-US');
@@ -243,7 +291,7 @@ function distKm(a, b){
   const h = Math.sin(dLat/2)**2 + Math.cos(a.lat*rad) * Math.cos(b.lat*rad) * Math.sin(dLng/2)**2;
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
 }
-function scoreFor(km){ return km < 0.025 ? MAX_POINTS : Math.round(MAX_POINTS * Math.exp(-km / SCALE_KM)); }
+function scoreFor(km){ return km < 0.025 ? MAX_POINTS : Math.round(MAX_POINTS * Math.exp(-km / MODES[mode].scale)); }
 const KM_PER_MI = 1.609344;
 function fmtDist(km){
   const mi = km / KM_PER_MI;
@@ -253,6 +301,7 @@ function fmtDist(km){
 
 /* ---------- state ---------- */
 let mapsReady = false, authFailed = false;
+let mode = store.get('gg_mode'); if (!MODES[mode]) mode = 'classic';
 let sv, pano, guessMap, resMap, guessMarker, resOverlays = [];
 let locs = [], round = 0, total = 0, results = [], guess = null, startPov = { heading: 0, pitch: 0 };
 
@@ -283,12 +332,12 @@ function loadMaps(key){
 async function findSpot(){
   const G = google.maps;
   for (let i = 0; i < 60; i++){
-    const key = Math.random() < 0.5 ? 'oc' : 'atx';
+    const key = mode === 'mv' ? 'mv' : (Math.random() < 0.5 ? 'oc' : 'atx');
     const region = REGIONS[key];
     const [lat, lng] = randomIn(region.poly);
     try {
       const r = await sv.getPanorama({
-        location: { lat, lng }, radius: 600,
+        location: { lat, lng }, radius: key === 'mv' ? 250 : 600,
         preference: G.StreetViewPreference.NEAREST,
         sources: [G.StreetViewSource.OUTDOOR]          // official outdoor imagery only
       });
@@ -296,17 +345,45 @@ async function findSpot(){
       if (!inPoly(ll.lat(), ll.lng(), region.poly)) continue;      // snapped outside the area
       if (!r.data.links || !r.data.links.length) continue;         // dead end: can't move
       if (r.data.copyright && !/google/i.test(r.data.copyright)) continue;
-      return { panoId: r.data.location.pano, lat: ll.lat(), lng: ll.lng(), region: key };
+      return { panoId: r.data.location.pano, lat: ll.lat(), lng: ll.lng(), region: key,
+               area: region.name, label: 'It was in ' + region.name };
     } catch (e) { /* no coverage here, try another point */ }
   }
   throw new Error('Could not find Street View coverage. Please try again.');
 }
+function bearing(a, b){
+  const r = Math.PI / 180, dl = (b.lng - a.lng) * r;
+  const y = Math.sin(dl) * Math.cos(b.lat * r);
+  const x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos(dl);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+/* In-N-Out mode: start at the nearest street view to a random store, facing it. */
+async function findStoreSpots(){
+  const G = google.maps, pool = STORES.slice(), out = [];
+  for (let i = pool.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  for (const [lat, lng, city, addr] of pool){
+    if (out.length >= ROUNDS) break;
+    try {
+      const r = await sv.getPanorama({ location: { lat, lng }, radius: 120,
+        preference: G.StreetViewPreference.NEAREST, sources: [G.StreetViewSource.OUTDOOR] });
+      if (!r.data.links || !r.data.links.length) continue;
+      const ll = { lat: r.data.location.latLng.lat(), lng: r.data.location.latLng.lng() };
+      const near = distKm(ll, { lat, lng }) < 0.008;
+      out.push({ panoId: r.data.location.pano, lat, lng, region: lng < -100 ? 'oc' : 'atx', area: city,
+        heading: near ? undefined : bearing(ll, { lat, lng }),
+        label: 'It was the In-N-Out at ' + (addr ? addr + ', ' : '') + city });
+    } catch (e) { /* no coverage near this store */ }
+  }
+  if (out.length < ROUNDS) throw new Error('Could not find enough Street View coverage near the stores. Please try again.');
+  return out;
+}
 async function findSpots(){
+  if (mode === 'innout') return findStoreSpots();
   const out = [];
   while (out.length < ROUNDS){
     const batch = await Promise.all(Array.from({ length: ROUNDS - out.length }, findSpot));
     for (const s of batch){
-      if (!out.some(o => distKm(o, s) < 0.4)) out.push(s);       // no near-duplicates
+      if (!out.some(o => distKm(o, s) < (mode === 'mv' ? 0.25 : 0.4))) out.push(s);       // no near-duplicates
     }
   }
   return out;
@@ -322,7 +399,7 @@ function pinIcon(color){
 /* ---------- game flow ---------- */
 async function startGame(){
   show('loading');
-  $('loadText').textContent = 'Finding five random spots…';
+  $('loadText').textContent = mode === 'innout' ? 'Finding five In-N-Out Burgers…' : 'Finding five random spots…';
   try {
     locs = await findSpots();
   } catch (e){
@@ -332,6 +409,10 @@ async function startGame(){
   startRound();
 }
 
+function homeView(){
+  return mode === 'mv' ? { c: { lat: 33.595, lng: -117.660 }, z: 12 } : { c: { lat: 32.2, lng: -108.0 }, z: 4 };
+}
+
 function startRound(){
   const G = google.maps, loc = locs[round];
   guess = null;
@@ -339,8 +420,9 @@ function startRound(){
   $('hudRound').textContent = `${round + 1} / ${ROUNDS}`;
   $('hudScore').textContent = fmt(total);
   setGuessBtn();
+  document.querySelectorAll('[data-jump]').forEach(b => b.classList.toggle('hidden', mode === 'mv'));
 
-  startPov = { heading: Math.random() * 360, pitch: 0 };
+  startPov = { heading: loc.heading ?? Math.random() * 360, pitch: 0 };
   if (!pano){
     pano = new G.StreetViewPanorama($('sv'), {
       pano: loc.panoId, pov: startPov, zoom: 1,
@@ -361,13 +443,13 @@ function startRound(){
 
   if (!guessMap){
     guessMap = new G.Map($('guessMap'), {
-      center: { lat: 32.2, lng: -108.0 }, zoom: 4, minZoom: 3, mapTypeId: 'hybrid',
+      center: homeView().c, zoom: homeView().z, minZoom: 3, mapTypeId: 'hybrid',
       disableDefaultUI: true, zoomControl: true, clickableIcons: false,
       gestureHandling: 'greedy', keyboardShortcuts: false, draggableCursor: 'crosshair'
     });
     guessMap.addListener('click', e => placeGuess(e.latLng));
   } else {
-    guessMap.setCenter({ lat: 32.2, lng: -108.0 }); guessMap.setZoom(4);
+    guessMap.setCenter(homeView().c); guessMap.setZoom(homeView().z);
     G.event.trigger(guessMap, 'resize');
   }
   if (guessMarker){ guessMarker.setMap(null); guessMarker = null; }
@@ -396,7 +478,7 @@ function submitGuess(){
   const actual = locs[round];
   const km = distKm(guess, actual), pts = scoreFor(km);
   total += pts;
-  results.push({ region: actual.region, km, pts });
+  results.push({ area: actual.area, km, pts });
   showResult(actual, km, pts);
 }
 
@@ -421,7 +503,7 @@ function showResult(actual, km, pts){
   if (km < 0.2) setTimeout(() => resMap.getZoom() > 17 && resMap.setZoom(17), 50);
 
   $('resRound').textContent = `Round ${round + 1} of ${ROUNDS}`;
-  $('resWhere').textContent = 'It was in ' + REGIONS[actual.region].name;
+  $('resWhere').textContent = actual.label;
   $('resDist').textContent = km < 0.025 ? 'Bullseye!' : fmtDist(km) + ' away';
   $('resMax').textContent = fmt(MAX_POINTS);
   $('nextBtn').textContent = round + 1 < ROUNDS ? 'Next round' : 'See final score';
@@ -456,53 +538,64 @@ function showFinal(){
   $('finRows').innerHTML = '';
   results.forEach((r, i) => {
     const tr = document.createElement('tr');
-    [i + 1, REGIONS[r.region].name, fmtDist(r.km), fmt(r.pts)].forEach((v, c) => {
+    [i + 1, r.area, fmtDist(r.km), fmt(r.pts)].forEach((v, c) => {
       const td = document.createElement('td'); td.textContent = v; if (c > 1) td.className = 'n'; tr.appendChild(td);
     });
     $('finRows').appendChild(tr);
   });
-  const prev = parseInt(store.get('gg_best') || '0', 10);
-  if (total > prev){ store.set('gg_best', String(total)); $('finBest').textContent = prev ? `New personal best! (previous: ${fmt(prev)})` : 'First score saved as your personal best.'; }
+  const bestKey = MODES[mode].best, prev = parseInt(store.get(bestKey) || '0', 10);
+  if (total > prev){ store.set(bestKey, String(total)); $('finBest').textContent = prev ? `New personal best! (previous: ${fmt(prev)})` : 'First score saved as your personal best.'; }
   else $('finBest').textContent = `Personal best: ${fmt(prev)}`;
 }
 
 /* ---------- leaderboard ---------- */
 const dbUrl = () => LEADERBOARD_URL.replace(/\/+$/, '');
-async function fetchBoard(){
+const localKey = m => m === 'classic' ? 'gg_board' : 'gg_board_' + m;
+async function fetchBoard(m){
   if (!LEADERBOARD_URL){
-    let a = []; try { a = JSON.parse(store.get('gg_board') || '[]'); } catch(e){}
+    let a = []; try { a = JSON.parse(store.get(localKey(m)) || '[]'); } catch(e){}
     return a.sort((x, y) => y.score - x.score || x.ts - y.ts).slice(0, 20);
   }
-  const r = await fetch(dbUrl() + '/scores.json?orderBy=%22score%22&limitToLast=20');
+  const r = await fetch(`${dbUrl()}/${MODES[m].board}.json?orderBy=%22score%22&limitToLast=20`);
   if (!r.ok) throw new Error('Could not load the leaderboard.');
   const d = (await r.json()) || {};
   return Object.entries(d).map(([id, v]) => ({ id, name: String(v.name || ''), score: Number(v.score) || 0, ts: Number(v.ts) || 0 }))
     .sort((x, y) => y.score - x.score || x.ts - y.ts);
 }
-async function postScore(name, score){
+async function postScore(m, name, score){
   if (!LEADERBOARD_URL){
-    let a = []; try { a = JSON.parse(store.get('gg_board') || '[]'); } catch(e){}
+    let a = []; try { a = JSON.parse(store.get(localKey(m)) || '[]'); } catch(e){}
     const id = 'l' + Date.now(); a.push({ id, name, score, ts: Date.now() });
-    a.sort((x, y) => y.score - x.score); store.set('gg_board', JSON.stringify(a.slice(0, 50)));
+    a.sort((x, y) => y.score - x.score); store.set(localKey(m), JSON.stringify(a.slice(0, 50)));
     return id;
   }
-  const r = await fetch(dbUrl() + '/scores.json', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  const r = await fetch(`${dbUrl()}/${MODES[m].board}.json`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, score, ts: { '.sv': 'timestamp' } }) });
   if (!r.ok) throw new Error('Could not save your score. Please try again.');
   return (await r.json()).name;
 }
 
-let boardFrom = 'landing', submitted = false, myId = null;
-async function openBoard(from){
-  boardFrom = from;
-  show('board');
+let boardFrom = 'landing', boardMode = 'classic', submitted = false, myId = null, submittedMode = null;
+function renderTabs(){
+  $('boardTabs').innerHTML = '';
+  Object.keys(MODES).forEach(k => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = MODES[k].short;
+    b.setAttribute('aria-pressed', String(k === boardMode));
+    b.addEventListener('click', () => openBoard(boardFrom, k));
+    $('boardTabs').appendChild(b);
+  });
+}
+async function openBoard(from, m){
+  boardFrom = from; boardMode = m || mode;
+  show('board'); renderTabs();
   $('boardNote').textContent = LEADERBOARD_URL ? 'Top 20 scores from everyone who has played.' : 'Scores are saved on this device only.';
   $('boardRows').innerHTML = ''; $('boardMsg').textContent = 'Loading…';
   try {
-    const rows = await fetchBoard();
+    const rows = await fetchBoard(boardMode);
+    if (boardMode !== (m || mode)) return;
     $('boardMsg').textContent = rows.length ? '' : 'No scores yet. Be the first!';
     rows.forEach((r, i) => {
-      const tr = document.createElement('tr'); if (r.id === myId) tr.className = 'me';
+      const tr = document.createElement('tr'); if (r.id === myId && boardMode === submittedMode) tr.className = 'me';
       [i + 1, r.name, fmt(r.score)].forEach((v, c) => { const td = document.createElement('td'); td.textContent = v; if (c === 2) td.className = 'n'; tr.appendChild(td); });
       $('boardRows').appendChild(tr);
     });
@@ -520,20 +613,35 @@ async function onSubmitScore(){
   if (!name){ $('submitMsg').className = 'msg'; $('submitMsg').textContent = 'Enter a name first.'; return; }
   $('submitBtn').disabled = true; $('submitMsg').className = 'msg ok'; $('submitMsg').textContent = 'Saving…';
   try {
-    myId = await postScore(name, total);
+    myId = await postScore(mode, name, total); submittedMode = mode;
     submitted = true; store.set('gg_name', name);
     $('nameInput').disabled = true; $('submitBtn').textContent = 'Submitted';
     $('submitMsg').textContent = '';
-    openBoard('final');
+    openBoard('final', mode);
   } catch (e){
     $('submitBtn').disabled = false; $('submitMsg').className = 'msg'; $('submitMsg').textContent = e.message;
   }
 }
 
 /* ---------- landing & wiring ---------- */
+function renderModes(){
+  const box = $('modes'); box.innerHTML = '';
+  Object.entries(MODES).forEach(([k, m]) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'mode';
+    b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(k === mode));
+    const t = document.createElement('b'); t.textContent = m.label;
+    const d = document.createElement('span'); d.textContent = m.blurb;
+    b.append(t, d);
+    b.addEventListener('click', () => { mode = k; store.set('gg_mode', k); renderModes(); updateBest(); });
+    box.appendChild(b);
+  });
+}
+function updateBest(){
+  const best = parseInt(store.get(MODES[mode].best) || '0', 10);
+  $('bestLine').textContent = best ? `Personal best (${MODES[mode].short}): ${fmt(best)}` : '';
+}
 function refreshLanding(){
-  const best = parseInt(store.get('gg_best') || '0', 10);
-  $('bestLine').textContent = best ? `Personal best: ${fmt(best)}` : '';
+  renderModes(); updateBest();
   if (API_KEY) $('keyBlock').classList.add('hidden');
   else $('keyInput').value = store.get('gg_key') || '';
 }
@@ -567,8 +675,9 @@ $('forgetKey').addEventListener('click', () => { store.del('gg_key'); $('keyInpu
 $('guessBtn').addEventListener('click', submitGuess);
 $('nextBtn').addEventListener('click', nextRound);
 $('againBtn').addEventListener('click', startGame);
-$('boardBtn').addEventListener('click', () => openBoard('landing'));
-$('finBoardBtn').addEventListener('click', () => openBoard('final'));
+$('menuBtn').addEventListener('click', () => { show('landing'); renderModes(); updateBest(); });
+$('boardBtn').addEventListener('click', () => openBoard('landing', mode));
+$('finBoardBtn').addEventListener('click', () => openBoard('final', mode));
 $('boardBack').addEventListener('click', () => show(boardFrom));
 $('submitBtn').addEventListener('click', onSubmitScore);
 $('nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') onSubmitScore(); });
