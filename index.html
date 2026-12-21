@@ -41,13 +41,13 @@ input[type=text]{width:100%;padding:12px 14px;border-radius:10px;border:1px soli
 #loading .card{text-align:center}
 
 /* game */
-#sv{position:absolute;inset:0;background:#000}
-.hud{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+#sv{position:absolute;inset:0;background:#000;z-index:0;isolation:isolate}
+.hud{position:absolute;z-index:10;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
 .chip{background:rgba(14,23,38,.85);backdrop-filter:blur(6px);padding:8px 16px;border-radius:999px;font-weight:700;pointer-events:auto;box-shadow:0 4px 14px rgba(0,0,0,.35)}
 .chip small{color:var(--mut);font-weight:600;margin-right:6px}
-#backBtn{position:absolute;left:14px;bottom:42px;background:rgba(14,23,38,.88);color:var(--ink);border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:9px 16px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+#backBtn{position:absolute;z-index:10;left:14px;bottom:42px;background:rgba(14,23,38,.88);color:var(--ink);border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:9px 16px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.4)}
 #backBtn:hover{background:rgba(29,46,73,.95)}
-#mapWrap{position:absolute;right:14px;bottom:42px;width:min(310px,calc(100vw - 28px));height:220px;display:flex;flex-direction:column;
+#mapWrap{position:absolute;z-index:10;right:14px;bottom:42px;width:min(310px,calc(100vw - 28px));height:220px;display:grid;grid-template-rows:auto minmax(0,1fr) auto;
   background:var(--panel);border-radius:14px;overflow:hidden;box-shadow:0 10px 34px rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.12);
   transition:width .18s ease,height .18s ease;opacity:.94}
 #mapWrap:hover,#mapWrap.pinned{width:min(660px,calc(100vw - 28px));height:min(470px,calc(100vh - 150px));opacity:1}
@@ -55,7 +55,7 @@ input[type=text]{width:100%;padding:12px 14px;border-radius:10px;border:1px soli
 .mapbar button{background:#0e1726;color:var(--ink);border:1px solid rgba(255,255,255,.14);border-radius:8px;padding:4px 10px;font-size:12.5px;font-weight:600}
 .mapbar button:hover{border-color:var(--acc2);color:var(--acc2)}
 .mapbar .sp{flex:1}
-#guessMap{flex:1;min-height:0}
+#guessMap{min-height:100px;width:100%;height:100%}
 #guessBtn{border-radius:0;padding:12px}
 
 /* result */
